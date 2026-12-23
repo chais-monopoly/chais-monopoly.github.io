@@ -1,4 +1,4 @@
-import { BAIL, board, CASINO_STAKES, groups, LOAN_AMOUNT, pawns } from './board.js?v=72c67cc';
+import { BAIL, board, CASINO_STAKES, groups, LOAN_AMOUNT, MAX_PLAYERS, MIN_PLAYERS, pawns } from './board.js?v=cd5c2a2';
 
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
@@ -133,7 +133,7 @@ function button(label, action, options = {}) {
 function renderHome() {
   app.className = 'landing';
   app.innerHTML = `<section class="home-content">
-    <div class="eyebrow"><span class="live-dot"></span> 4–8 PLAYERS ONLINE</div>
+    <div class="eyebrow"><span class="live-dot"></span> ${MIN_PLAYERS}–${MAX_PLAYERS} PLAYERS ONLINE</div>
     <h1>Chai’s<br><em>Monopoly</em></h1>
     <p class="intro">Buy your favourite Indian companies, outbid your mates and see who comes out on top.</p>
     <div class="entry-card">
@@ -173,10 +173,10 @@ function actionPanel(current) {
   if (current.phase === 'lobby') {
     const host = current.host === current.you;
     return `<section class="panel action-panel"><div class="eyebrow"><span class="live-dot"></span> ROOM ${current.code}</div>
-      <h2>Gather your crew</h2><p>Share the invite link. You’ll need at least four players.</p>
+      <h2>Gather your crew</h2><p>Share the invite link. You’ll need at least ${MIN_PLAYERS} players.</p>
       <button class="secondary wide" data-action="invite">Copy invite link <span aria-hidden="true">↗</span></button>
-      <div class="room-progress" aria-label="${current.players.length} of 8 seats filled">${Array.from({ length: 8 }, (_, index) => '<span class="' + (index < current.players.length ? 'filled' : '') + '"></span>').join('')}</div>
-      ${host ? button('Start match →', 'start', { disabled: current.players.length < 4 }) : '<p class="muted">The host will start the match.</p>'}
+      <div class="room-progress" aria-label="${current.players.length} of ${MAX_PLAYERS} seats filled">${Array.from({ length: MAX_PLAYERS }, (_, index) => '<span class="' + (index < current.players.length ? 'filled' : '') + '"></span>').join('')}</div>
+      ${host ? button('Start match →', 'start', { disabled: current.players.length < MIN_PLAYERS }) : '<p class="muted">The host will start the match.</p>'}
       <button class="text-button leave-button" data-action="leave">Leave room</button></section>`;
   }
   if (current.phase === 'finished') {
@@ -282,7 +282,7 @@ function renderGame() {
     <div class="match-layout"><div class="match-board">${boardView(current)}
       ${current.headline ? `<div class="headline" role="status"><span aria-hidden="true">✦</span><div><strong>${current.headline.title}</strong><p>${current.headline.text}</p></div></div>` : ''}</div>
       <aside class="sidebar">${actionPanel(current)}
-        <section class="panel roster"><div class="panel-heading"><h3>Players</h3><span>${current.players.length}/8</span></div>${playerList(current)}</section>
+        <section class="panel roster"><div class="panel-heading"><h3>Players</h3><span>${current.players.length}/${MAX_PLAYERS}</span></div>${playerList(current)}</section>
         ${current.feed.length ? `<section class="panel log-panel"><div class="panel-heading"><h3>Game feed</h3></div><ol class="game-feed">${current.feed.map((item) => '<li>' + escape(item) + '</li>').join('')}</ol></section>` : ''}
       </aside></div>`;
   if (restoreBid) document.querySelector('#bid')?.focus({ preventScroll: true });
@@ -397,7 +397,7 @@ function modal(title, content) {
 
 function showRules() {
   modal('How to play', `<ol class="rules">
-    <li><strong>Get your crew together.</strong> Create a room, share the link and start with 4–8 players. Everyone starts with ₹1,050.</li>
+    <li><strong>Get your crew together.</strong> Create a room, share the link and start with ${MIN_PLAYERS}–${MAX_PLAYERS} players. Everyone starts with ₹1,050.</li>
     <li><strong>Roll, buy and collect rent.</strong> Buy an available company or send it to auction. Anyone still in the game can bid. Pass Payday for ₹180.</li>
     <li><strong>Build your portfolio.</strong> Owning every company in a sector doubles its base rent. Upgrade companies twice to raise rent, collect travel companies to multiply their rent, or trade with another player after rolling.</li>
     <li><strong>Watch the headlines.</strong> Every even round brings a one-round rule change. On a Chai Break, take ₹55 or chance a roll for a bigger reward. A roll below four costs ₹65.</li>

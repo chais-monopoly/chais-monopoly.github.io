@@ -12,6 +12,8 @@ export const groups = {
 };
 const travel = (name) => ({ ...street(name, 'station', 180, 40), icon: '⇄' });
 
+export const MIN_PLAYERS = 2;
+export const MAX_PLAYERS = 8;
 export const JAIL_TILE = 14;
 export const BAIL = 80;
 export const LOAN_AMOUNT = 250;
