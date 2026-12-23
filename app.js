@@ -9,7 +9,7 @@ const queryCode = new URLSearchParams(location.search).get('room')?.toUpperCase(
 const validCode = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/;
 const storageKey = 'high-street-rush:last-room';
 const tokenKey = (code) => 'high-street-rush:seat:' + code;
-const pound = (value) => '£' + value.toLocaleString('en-GB');
+const rupees = (value) => '₹' + value.toLocaleString('en-IN');
 const escape = (value) => String(value).replace(/[&<>"']/g, (char) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]
 ));
@@ -67,11 +67,11 @@ function boardView(current) {
     const pieces = piecesByTile.filter((player) => player.pos === index);
     const isTurn = current && !['lobby', 'finished'].includes(current.phase) && current.players[current.turn].pos === index;
     const colour = groups[tile.group]?.colour || '#dfd5c1';
-    return `<button class="tile ${tile.type} ${index % 7 === 0 ? 'corner' : ''} ${isTurn ? 'current-tile' : ''}" style="--row:${row};--col:${col};--tile:${colour};--owner:${owner ? pawns[owner.seat].colour : 'transparent'}" data-tile="${index}" aria-label="${escape(tile.name)}${tile.price ? ', ' + pound(tile.price) : ''}">
+    return `<button class="tile ${tile.type} ${index % 7 === 0 ? 'corner' : ''} ${isTurn ? 'current-tile' : ''}" style="--row:${row};--col:${col};--tile:${colour};--owner:${owner ? pawns[owner.seat].colour : 'transparent'}" data-tile="${index}" aria-label="${escape(tile.name)}${tile.price ? ', ' + rupees(tile.price) : ''}">
       ${tile.type === 'street' ? '<span class="tile-band"></span>' : ''}
       ${tile.icon ? '<span class="tile-icon" aria-hidden="true">' + tile.icon + '</span>' : ''}
       <span class="tile-name">${tile.name}</span>
-      ${tile.price ? '<span class="tile-note">' + pound(tile.price) + '</span>' : '<span class="tile-note">' + tile.note + '</span>'}
+      ${tile.price ? '<span class="tile-note">' + rupees(tile.price) + '</span>' : '<span class="tile-note">' + tile.note + '</span>'}
       ${owner ? '<span class="owner-mark" aria-label="Owned by ' + escape(owner.name) + '"></span>' : ''}
       ${pieces.length ? '<span class="pieces">' + pieces.map(pawn).join('') + '</span>' : ''}
     </button>`;
@@ -82,7 +82,7 @@ function boardView(current) {
       ${diceFace(current.dice?.[0] || 0)}${diceFace(current.dice?.[1] || 0)}
     </div>
     <p>${current.dice ? 'Rolled ' + current.dice.reduce((a, b) => a + b) : escape(current.players[current.turn].name) + ' to roll'}</p>
-  </div>` : `<div class="board-brand"><span class="board-emblem" aria-hidden="true">✦</span><span>CHAI’S</span><strong>MONOPOLY</strong><span class="board-tag">THE UK PROPERTY GAME</span></div>`;
+  </div>` : `<div class="board-brand"><span class="board-emblem" aria-hidden="true">✦</span><span>CHAI’S</span><strong>MONOPOLY</strong><span class="board-tag">THE INDIA EDITION</span></div>`;
   return `<section class="board-shell" aria-label="Game board"><div class="board">${tiles}<div class="board-centre">${centre}</div></div></section>`;
 }
 
@@ -101,7 +101,7 @@ function renderHome() {
   app.innerHTML = `<section class="home-content">
     <div class="eyebrow"><span class="live-dot"></span> 4–8 PLAYERS ONLINE</div>
     <h1>Chai’s<br><em>Monopoly</em></h1>
-    <p class="intro">Buy your favourite UK streets, outbid your mates and see who comes out on top.</p>
+    <p class="intro">Buy your favourite Indian companies, outbid your mates and see who comes out on top.</p>
     <div class="entry-card">
       <div class="tabs" aria-label="Room options">
         <button data-mode="create" aria-pressed="${mode === 'create'}">Create a room</button>
@@ -109,12 +109,12 @@ function renderHome() {
       </div>
       <form id="entry-form">
         <label for="name">Your name</label>
-        <input id="name" name="name" value="${escape(draftName)}" placeholder="e.g. Frankie" maxlength="20" autocomplete="nickname" required>
+        <input id="name" name="name" value="${escape(draftName)}" placeholder="e.g. Kavya" maxlength="20" autocomplete="nickname" required>
         ${mode === 'join' ? `<label for="code">Room code</label><input id="code" name="code" value="${escape(draftCode)}" placeholder="6-character code" maxlength="6" autocapitalize="characters" autocomplete="off" required>` : `<label for="rounds">Match length</label><select name="rounds" id="rounds"><option value="8" selected>Quick match · 8 rounds</option><option value="12">Standard match · 12 rounds</option><option value="16">Long match · 16 rounds</option></select>`}
         <button class="primary entry-submit" type="submit">${mode === 'create' ? 'Create room' : 'Join room'} <span aria-hidden="true">→</span></button>
       </form>
     </div>
-    <div class="feature-strip"><span>⏱ Live auctions</span><span>✦ Big Break gambles</span><span>⇄ Player trades</span></div>
+    <div class="feature-strip"><span>⏱ Live auctions</span><span>✦ Chai Break gambles</span><span>⇄ Player trades</span></div>
   </section><div class="home-board">${boardView(null)}</div>`;
 }
 
@@ -122,11 +122,11 @@ function playerList(current) {
   const active = ['lobby', 'finished'].includes(current.phase) ? null : current.players[current.turn].id;
   return `<div class="player-list">${current.players.map((player) => `<div class="player ${player.id === active ? 'player-active' : ''} ${player.out ? 'player-out' : ''}">
     ${pawn(player)}<span class="player-name">${escape(player.name)} ${player.id === current.you ? '<small>YOU</small>' : ''}</span>
-    <span class="player-value">${current.phase === 'lobby' ? (player.id === current.host ? 'Host' : 'Ready') : (player.out ? 'Out' : pound(player.cash))}</span></div>`).join('')}</div>`;
+    <span class="player-value">${current.phase === 'lobby' ? (player.id === current.host ? 'Host' : 'Ready') : (player.out ? 'Out' : rupees(player.cash))}</span></div>`).join('')}</div>`;
 }
 
 function offerSummary(tile, cash) {
-  return [tile === null ? '' : board[tile].name, cash ? pound(cash) : ''].filter(Boolean).join(' + ') || 'Nothing';
+  return [tile === null ? '' : board[tile].name, cash ? rupees(cash) : ''].filter(Boolean).join(' + ') || 'Nothing';
 }
 
 function actionPanel(current) {
@@ -149,7 +149,7 @@ function actionPanel(current) {
     return `<section class="panel action-panel"><div class="eyebrow">✦ FINAL STANDINGS</div><h2>${winner.id === current.you ? 'You won!' : escape(winner.name) + ' wins!'}</h2>
       <ol class="standings">${current.standings.map((id) => {
         const rank = current.players.find((candidate) => candidate.id === id);
-        return `<li>${pawn(rank)} <span>${escape(rank.name)}</span> <strong>${pound(rank.wealth)}</strong></li>`;
+        return `<li>${pawn(rank)} <span>${escape(rank.name)}</span> <strong>${rupees(rank.wealth)}</strong></li>`;
       }).join('')}</ol>${button('Start a new room →', 'new')}</section>`;
   }
 
@@ -166,7 +166,7 @@ function actionPanel(current) {
       bidTile = auction.tile;
     }
     title = 'Live auction';
-    description = board[auction.tile].name + ' · ' + (leader ? escape(leader.name) + ' leads at ' + pound(auction.high) : 'Bidding starts at £10');
+    description = board[auction.tile].name + ' · ' + (leader ? escape(leader.name) + ' leads at ' + rupees(auction.high) : 'Bidding starts at ₹10');
     controls = canBid ? `<form id="bid-form" class="bid-form"><label for="bid">Your bid</label><div class="bid-row">
       <input id="bid" name="bid" type="number" min="${minimum}" max="${player.cash}" value="${Math.min(player.cash, Math.max(minimum, Number(bidDraft) || 0))}" required>
       <button class="primary" type="submit">Bid</button></div></form>${button('Pass', 'pass', { secondary: true })}` :
@@ -175,15 +175,15 @@ function actionPanel(current) {
     bidTile = null;
     if (current.phase === 'roll' && mine) controls = button('Roll the dice →', 'roll');
     if (current.phase === 'buy') {
-      description = tile.name + ' is available for ' + pound(current.landingPrice) + '.';
-      if (mine) controls = button('Buy for ' + pound(current.landingPrice), 'buy', { disabled: player.cash < current.landingPrice }) +
+      description = tile.name + ' is available for ' + rupees(current.landingPrice) + '.';
+      if (mine) controls = button('Buy for ' + rupees(current.landingPrice), 'buy', { disabled: player.cash < current.landingPrice }) +
         button('Send to auction', 'auction', { secondary: true });
     }
     if (current.phase === 'break') {
-      title = 'Big Break';
+      title = 'Chai Break';
       const jackpot = current.headline?.id === 'jackpot' ? 300 : 180;
-      description = 'Take £55, or roll for ' + pound(jackpot) + '. A roll of 1–3 costs £65.';
-      if (mine) controls = button('Gamble for ' + pound(jackpot), 'gamble') + button('Take £55', 'safe', { secondary: true });
+      description = 'Take ₹55, or roll for ' + rupees(jackpot) + '. A roll of 1–3 costs ₹65.';
+      if (mine) controls = button('Gamble for ' + rupees(jackpot), 'gamble') + button('Take ₹55', 'safe', { secondary: true });
     }
     if (current.phase === 'end') {
       description = current.outcome ? escape(current.outcome) : 'Landed on ' + tile.name + '.';
@@ -323,12 +323,12 @@ function modal(title, content) {
 
 function showRules() {
   modal('How to play', `<ol class="rules">
-    <li><strong>Get your crew together.</strong> Create a room, share the link and start with 4–8 players. Everyone starts with £1,050.</li>
-    <li><strong>Roll, buy and collect rent.</strong> Buy an open property or send it to auction. Anyone still in the game can bid. Pass Payday for £180.</li>
-    <li><strong>Build your portfolio.</strong> Owning a full street colour doubles its base rent. Upgrade streets twice to raise rent, collect stations to multiply rail rent, or trade with another player after rolling.</li>
-    <li><strong>Watch the headlines.</strong> Every even round brings a one-round rule change. On a Big Break, take £55 or chance a roll for a bigger reward. A roll below four costs £65.</li>
+    <li><strong>Get your crew together.</strong> Create a room, share the link and start with 4–8 players. Everyone starts with ₹1,050.</li>
+    <li><strong>Roll, buy and collect rent.</strong> Buy an available company or send it to auction. Anyone still in the game can bid. Pass Payday for ₹180.</li>
+    <li><strong>Build your portfolio.</strong> Owning every company in a sector doubles its base rent. Upgrade companies twice to raise rent, collect travel companies to multiply their rent, or trade with another player after rolling.</li>
+    <li><strong>Watch the headlines.</strong> Every even round brings a one-round rule change. On a Chai Break, take ₹55 or chance a roll for a bigger reward. A roll below four costs ₹65.</li>
     <li><strong>Finish on top.</strong> Highest cash plus property and upgrade value wins after the selected round limit. If you can’t pay a bill, you’re out. The last player standing wins immediately.</li>
-  </ol><p class="muted">Timed turns keep the game moving. An expired purchase goes to auction, and an expired Big Break takes the safe payout.</p>`);
+  </ol><p class="muted">Timed turns keep the game moving. An expired purchase goes to auction, and an expired Chai Break takes the safe payout.</p>`);
 }
 
 function tileInfo(index) {
@@ -339,16 +339,16 @@ function tileInfo(index) {
     modal(tile.name, '<p>' + tile.note + '.</p>');
     return;
   }
-  modal(tile.name, `<dl class="tile-details"><div><dt>Group</dt><dd>${groups[tile.group].name}</dd></div><div><dt>List price</dt><dd>${pound(tile.price)}</dd></div><div><dt>${deed ? 'Current' : 'Base'} rent</dt><dd>${pound(deed?.rent || tile.rent)}</dd></div><div><dt>Owner</dt><dd>${owner ? escape(owner.name) : 'Bank'}</dd></div>${deed ? '<div><dt>Upgrade level</dt><dd>' + deed.level + ' / 2</dd></div>' : ''}</dl>`);
+  modal(tile.name, `<dl class="tile-details"><div><dt>Group</dt><dd>${groups[tile.group].name}</dd></div><div><dt>List price</dt><dd>${rupees(tile.price)}</dd></div><div><dt>${deed ? 'Current' : 'Base'} rent</dt><dd>${rupees(deed?.rent || tile.rent)}</dd></div><div><dt>Owner</dt><dd>${owner ? escape(owner.name) : 'Bank'}</dd></div>${deed ? '<div><dt>Upgrade level</dt><dd>' + deed.level + ' / 2</dd></div>' : ''}</dl>`);
 }
 
 function upgradeDialog() {
   const options = Object.entries(game.deeds).filter(([tile, deed]) => deed.owner === game.you && board[tile].group !== 'station' && deed.level < 2);
   const player = game.players.find((candidate) => candidate.id === game.you);
-  modal('Upgrade a street', options.length ? '<div class="upgrade-list">' + options.map(([index, deed]) => {
+  modal('Upgrade a company', options.length ? '<div class="upgrade-list">' + options.map(([index, deed]) => {
     const price = Math.ceil(board[index].price / 20) * 10;
-    return `<div><span>${board[index].name}<small>Level ${deed.level} → ${deed.level + 1}</small></span>${button(pound(price), 'upgrade', { disabled: player.cash < price, extra: 'data-index="' + index + '"' })}</div>`;
-  }).join('') + '</div>' : '<p>Buy a street to upgrade it here. Each street can be upgraded twice.</p>');
+    return `<div><span>${board[index].name}<small>Level ${deed.level} → ${deed.level + 1}</small></span>${button(rupees(price), 'upgrade', { disabled: player.cash < price, extra: 'data-index="' + index + '"' })}</div>`;
+  }).join('') + '</div>' : '<p>Buy a company to upgrade it here. Travel companies earn more rent as you collect them.</p>');
 }
 
 function propertyOptions(player) {
@@ -363,9 +363,9 @@ function tradeDialog() {
     <label for="trade-to">Trade with</label><select id="trade-to" name="to">${players.map((player) => `<option value="${player.id}">${escape(player.name)}</option>`).join('')}</select>
     <div class="trade-grid">
       <fieldset><legend>You give</legend><label for="giveTile">Property</label><select id="giveTile" name="giveTile">${propertyOptions(game.you)}</select>
-      <label for="giveCash">Cash (£)</label><input id="giveCash" name="giveCash" type="number" min="0" value="0" required></fieldset>
+      <label for="giveCash">Cash (₹)</label><input id="giveCash" name="giveCash" type="number" min="0" value="0" required></fieldset>
       <fieldset><legend>You get</legend><label for="getTile">Property</label><select id="getTile" name="getTile">${propertyOptions(players[0].id)}</select>
-      <label for="getCash">Cash (£)</label><input id="getCash" name="getCash" type="number" min="0" value="0" required></fieldset>
+      <label for="getCash">Cash (₹)</label><input id="getCash" name="getCash" type="number" min="0" value="0" required></fieldset>
     </div><button class="primary" type="submit">Send offer →</button>
   </form>`);
 }
