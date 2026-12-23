@@ -20,6 +20,24 @@ export const LOAN_AMOUNT = 250;
 export const LOAN_FEE = 35;
 export const CASINO_STAKES = [25, 50, 100];
 
+export const matchPaces = {
+  blitz: { name: 'Blitz', turnMs: 30_000, auctionMs: 12_000 },
+  classic: { name: 'Classic', turnMs: 60_000, auctionMs: 18_000 },
+  relaxed: { name: 'Relaxed', turnMs: 90_000, auctionMs: 18_000 },
+};
+
+export const businessGoals = [
+  { id: 'sectors', name: 'Branch out', task: 'Own companies in 3 sectors', target: 3, reward: 100 },
+  { id: 'auctions', name: 'Win the room', task: 'Win 2 auctions', target: 2, reward: 100 },
+  { id: 'upgrades', name: 'Build it up', task: 'Buy 2 upgrades', target: 2, reward: 80 },
+  { id: 'trades', name: 'Shake on it', task: 'Complete a trade involving a company', target: 1, reward: 70 },
+];
+
+export function routeDistances(dice) {
+  const [first, second] = dice;
+  return [...new Set([Math.min(first, second), Math.max(first, second), first + second])];
+}
+
 export const board = [
   space('Payday', 'start', '↗', '+₹180 per lap'),
   street('Amul', 'coast', 90, 20),
