@@ -1,4 +1,4 @@
-import { board, groups, pawns } from './board.js';
+import { board, groups, pawns } from './board.js?v=b63f9b0';
 
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
