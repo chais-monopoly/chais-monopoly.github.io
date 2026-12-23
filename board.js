@@ -12,6 +12,12 @@ export const groups = {
 };
 const travel = (name) => ({ ...street(name, 'station', 180, 40), icon: '⇄' });
 
+export const JAIL_TILE = 14;
+export const BAIL = 80;
+export const LOAN_AMOUNT = 250;
+export const LOAN_FEE = 35;
+export const CASINO_STAKES = [25, 50, 100];
+
 export const board = [
   space('Payday', 'start', '↗', '+₹180 per lap'),
   street('Amul', 'coast', 90, 20),
@@ -26,8 +32,8 @@ export const board = [
   street('TCS', 'north', 170, 45),
   travel('IndiGo'),
   street('Maruti Suzuki', 'capital', 190, 50),
-  space('Chai Break', 'break', '✦', 'Cash or gamble'),
-  space('Metro Works', 'delay', '⚒', 'Pay ₹60'),
+  space('Goa Casino', 'casino', '♠', 'Odd or even'),
+  space('Central Jail', 'jail', '▥', 'Just visiting'),
   street('Tata Motors', 'capital', 210, 54),
   street('Jio', 'culture', 230, 60),
   space('Night Bazaar', 'bonus', '☾', 'Collect ₹80'),
@@ -38,7 +44,7 @@ export const board = [
   street('Swiggy', 'city', 270, 74),
   street('Zomato', 'city', 290, 80),
   travel('SpiceJet'),
-  space('Municipal Bill', 'tax', '₹', 'Pay ₹75'),
+  space('Go to Jail', 'arrest', '↱', 'Miss a turn or pay bail'),
   street('BigBasket', 'city', 330, 90),
   space('Chai Break', 'break', '✦', 'Cash or gamble'),
 ];
@@ -57,4 +63,5 @@ export const headlines = [
   { id: 'jackpot', title: 'Jackpot Week', text: 'Chai Break gambles pay ₹300 on a win.' },
   { id: 'payday', title: 'Double Payday', text: 'Passing Payday pays ₹360 this round.' },
   { id: 'holiday', title: 'Rent Holiday', text: 'Rent is halved across the board.' },
+  { id: 'scandal', title: 'Bank Scandal', text: 'The bank waives its fee on new loans this round.' },
 ];

@@ -8,8 +8,8 @@
   <meta name="description" content="An online Indian company-trading party game for 4–8 friends.">
   <title>Chai's Monopoly</title>
   <link rel="icon" href="/mark.svg">
-  <link rel="stylesheet" href="/style.css">
-  <script type="module" src="/app.js?v=b63f9b0"></script>
+  <link rel="stylesheet" href="/style.css?v=72c67cc">
+  <script type="module" src="/app.js?v=72c67cc"></script>
 </head>
 <body>
   <header class="topbar">
@@ -17,6 +17,17 @@
     <div class="top-actions"><span class="connection" id="connection" hidden></span><button class="ghost rules-button" id="rules-button">How to play <span aria-hidden="true">↗</span></button></div>
   </header>
   <main id="app"></main>
+  <aside id="room-chat" class="room-chat" aria-label="Room chat" hidden>
+    <section id="chat-panel" class="chat-panel" hidden>
+      <div class="panel-heading"><h3>Room chat</h3><button id="chat-close" class="text-button" type="button" aria-label="Close chat">×</button></div>
+      <div id="chat-messages" class="chat-messages" role="log" aria-label="Messages"></div>
+      <form id="chat-form" class="chat-form">
+        <input id="chat-input" name="text" aria-label="Message" placeholder="Message your room" maxlength="240" autocomplete="off" required>
+        <button class="primary" type="submit">Send</button>
+      </form>
+    </section>
+    <button id="chat-toggle" class="primary" type="button" aria-expanded="false" aria-controls="chat-panel">Room chat <span id="chat-unread" hidden></span></button>
+  </aside>
   <div id="toast" class="toast" role="status" hidden></div>
   <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
 </body>

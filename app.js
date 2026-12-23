@@ -1,9 +1,15 @@
-import { board, groups, pawns } from './board.js?v=b63f9b0';
+import { BAIL, board, CASINO_STAKES, groups, LOAN_AMOUNT, pawns } from './board.js?v=72c67cc';
 
 const app = document.querySelector('#app');
 const dialog = document.querySelector('#dialog');
 const toast = document.querySelector('#toast');
 const connection = document.querySelector('#connection');
+const chat = document.querySelector('#room-chat');
+const chatPanel = document.querySelector('#chat-panel');
+const chatToggle = document.querySelector('#chat-toggle');
+const chatMessages = document.querySelector('#chat-messages');
+const chatInput = document.querySelector('#chat-input');
+const chatUnread = document.querySelector('#chat-unread');
 const apiOrigin = document.querySelector('meta[name="game-api-origin"]').content || location.origin;
 const queryCode = new URLSearchParams(location.search).get('room')?.toUpperCase() || '';
 const validCode = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/;
@@ -33,6 +39,7 @@ let draftCode = validCode.test(queryCode) ? queryCode : '';
 let toastTimer;
 let bidDraft = '';
 let bidTile = null;
+let unreadMessages = 0;
 
 function notify(message) {
   toast.textContent = message;
@@ -44,6 +51,30 @@ function notify(message) {
 function status(message = '') {
   connection.hidden = !message;
   connection.textContent = message;
+}
+
+function updateChat(next, previous) {
+  const entries = next.chat || [];
+  if (chatPanel.hidden && previous?.code === next.code) {
+    unreadMessages += entries.filter((message) => message.id > (previous.chatRevision || 0) && message.player !== next.you).length;
+  }
+  chatUnread.textContent = unreadMessages > 99 ? '99+' : String(unreadMessages);
+  chatUnread.hidden = !unreadMessages;
+  chatMessages.innerHTML = entries.length ? entries.map((message) => `<div class="chat-message">
+    <strong>${escape(message.name)}</strong><p>${escape(message.text)}</p></div>`).join('') : '<p class="muted">No messages yet.</p>';
+  chatMessages.scrollTop = chatMessages.scrollHeight;
+  chat.hidden = false;
+}
+
+function setChatOpen(open) {
+  chatPanel.hidden = !open;
+  chatToggle.setAttribute('aria-expanded', String(open));
+  if (open) {
+    unreadMessages = 0;
+    chatUnread.hidden = true;
+    chatMessages.scrollTop = chatMessages.scrollHeight;
+    chatInput.focus({ preventScroll: true });
+  }
 }
 
 function position(index) {
@@ -77,7 +108,10 @@ function boardView(current) {
     </button>`;
   }).join('');
   const live = current && !['lobby', 'finished'].includes(current.phase);
-  const centre = live ? `<div class="centre-play">
+  const centre = live && current.casinoRoll ? `<div class="centre-play casino-result">
+    <div class="dice-pair" aria-label="Casino die: ${current.casinoRoll}">${diceFace(current.casinoRoll)}</div>
+    <p>Casino roll · ${current.casinoRoll}</p>
+  </div>` : live ? `<div class="centre-play">
     <div class="dice-pair" aria-label="${current.dice ? 'Dice: ' + current.dice.join(' and ') : 'Ready to roll'}">
       ${diceFace(current.dice?.[0] || 0)}${diceFace(current.dice?.[1] || 0)}
     </div>
@@ -114,14 +148,15 @@ function renderHome() {
         <button class="primary entry-submit" type="submit">${mode === 'create' ? 'Create room' : 'Join room'} <span aria-hidden="true">→</span></button>
       </form>
     </div>
-    <div class="feature-strip"><span>⏱ Live auctions</span><span>✦ Chai Break gambles</span><span>⇄ Player trades</span></div>
+    <div class="feature-strip"><span>Live auctions</span><span>Goa Casino</span><span>Room chat</span></div>
   </section><div class="home-board">${boardView(null)}</div>`;
 }
 
 function playerList(current) {
   const active = ['lobby', 'finished'].includes(current.phase) ? null : current.players[current.turn].id;
   return `<div class="player-list">${current.players.map((player) => `<div class="player ${player.id === active ? 'player-active' : ''} ${player.out ? 'player-out' : ''}">
-    ${pawn(player)}<span class="player-name">${escape(player.name)} ${player.id === current.you ? '<small>YOU</small>' : ''}</span>
+    ${pawn(player)}<span class="player-name">${escape(player.name)} ${player.id === current.you ? '<small>YOU</small>' : ''}
+      ${player.jailed && !player.out ? '<small>IN JAIL</small>' : ''}</span>
     <span class="player-value">${current.phase === 'lobby' ? (player.id === current.host ? 'Host' : 'Ready') : (player.out ? 'Out' : rupees(player.cash))}</span></div>`).join('')}</div>`;
 }
 
@@ -185,10 +220,43 @@ function actionPanel(current) {
       description = 'Take ₹55, or roll for ' + rupees(jackpot) + '. A roll of 1–3 costs ₹65.';
       if (mine) controls = button('Gamble for ' + rupees(jackpot), 'gamble') + button('Take ₹55', 'safe', { secondary: true });
     }
+    if (current.phase === 'jail') {
+      title = 'Central Jail';
+      description = mine ? 'Pay ' + rupees(BAIL) + ' to roll now, or skip this turn to get out.' : escape(turn.name) + ' can pay bail or sit out one turn.';
+      if (mine) controls = button('Pay ' + rupees(BAIL) + ' bail', 'bail', { disabled: player.cash < BAIL }) +
+        button('Serve one turn', 'serve', { secondary: true });
+    }
+    if (current.phase === 'casino') {
+      title = 'Goa Casino';
+      description = 'Pick odd or even. A correct roll wins your stake. A wrong roll loses it.';
+      const stakes = CASINO_STAKES.filter((stake) => stake <= player.cash);
+      if (mine) {
+        if (stakes.length) controls = `<form id="casino-form">
+          <label for="casino-stake">Stake in game rupees</label>
+          <select id="casino-stake" name="amount">${stakes.map((stake) => '<option value="' + stake + '">' + rupees(stake) + '</option>').join('')}</select>
+          <div class="optional-actions"><button class="primary" name="pick" value="odd" type="submit">Bet odd</button>
+          <button class="primary" name="pick" value="even" type="submit">Bet even</button></div>
+        </form>`;
+        controls += button('Walk away', 'skip-casino', { secondary: true });
+      }
+    }
+    if (current.phase === 'debt') {
+      title = 'Emergency loan';
+      description = escape(turn.name) + ' owes ' + rupees(current.debt.amount) + ' and is short on cash.';
+      if (mine) controls = button('Borrow ' + rupees(LOAN_AMOUNT) + ' and pay bill', 'borrow') +
+        '<small class="muted">Repay ' + rupees(current.loanDue) + ' to the bank.</small>' +
+        button('Declare bankruptcy', 'bankrupt', { secondary: true });
+    }
     if (current.phase === 'end') {
       description = current.outcome ? escape(current.outcome) : 'Landed on ' + tile.name + '.';
       if (mine) controls = button('End turn →', 'end') + (current.trade ? '' :
         '<div class="optional-actions">' + button('Upgrade', 'upgrades', { secondary: true }) + button('Offer a trade', 'trade', { secondary: true }) + '</div>');
+    }
+    if (mine && !current.trade && ['roll', 'end'].includes(current.phase)) {
+      if (player.loan) controls += button('Repay ' + rupees(player.loan) + ' bank loan', 'repay', {
+        secondary: true, disabled: player.cash < player.loan,
+      });
+      else if (player.cash < LOAN_AMOUNT) controls += button('Borrow ' + rupees(LOAN_AMOUNT) + ' · repay ' + rupees(current.loanDue), 'borrow', { secondary: true });
     }
   }
   if (current.trade && [current.trade.from, current.trade.to].includes(current.you)) {
@@ -250,9 +318,11 @@ async function request(path, body, token) {
 
 function applyGame(next) {
   if (next.code !== session?.code) return;
-  if (game?.code === next.code && game.version >= next.version) return;
+  const previous = game?.code === next.code ? game : null;
+  if (previous && (previous.version > next.version || (previous.chatRevision || 0) > (next.chatRevision || 0))) return;
   game = next;
-  renderGame();
+  if (!previous || previous.version < next.version) renderGame();
+  if (!previous || (previous.chatRevision || 0) < (next.chatRevision || 0)) updateChat(next, previous);
 }
 
 function enter(token, current) {
@@ -268,6 +338,10 @@ function goHome(clearSeat = false) {
   store(storageKey, null);
   session = null;
   game = null;
+  unreadMessages = 0;
+  chatInput.value = '';
+  setChatOpen(false);
+  chat.hidden = true;
   status();
   history.replaceState(null, '', '/');
   if (dialog.open) dialog.close();
@@ -327,7 +401,9 @@ function showRules() {
     <li><strong>Roll, buy and collect rent.</strong> Buy an available company or send it to auction. Anyone still in the game can bid. Pass Payday for ₹180.</li>
     <li><strong>Build your portfolio.</strong> Owning every company in a sector doubles its base rent. Upgrade companies twice to raise rent, collect travel companies to multiply their rent, or trade with another player after rolling.</li>
     <li><strong>Watch the headlines.</strong> Every even round brings a one-round rule change. On a Chai Break, take ₹55 or chance a roll for a bigger reward. A roll below four costs ₹65.</li>
-    <li><strong>Finish on top.</strong> Highest cash plus property and upgrade value wins after the selected round limit. If you can’t pay a bill, you’re out. The last player standing wins immediately.</li>
+    <li><strong>Jail and casino.</strong> Go to Jail sends you to Central Jail. Next turn, pay ₹80 bail or sit it out. At Goa Casino, bet in-game rupees on an odd or even roll, or walk away.</li>
+    <li><strong>Borrow when cash runs low.</strong> The bank lends ₹250 at a ₹35 fee, waived during Bank Scandal. You can carry one loan at a time. If you’re short on a bill, an eligible loan can save you.</li>
+    <li><strong>Finish on top.</strong> Highest cash plus property and upgrade value, minus loan debt, wins at the round limit. The last player standing wins immediately.</li>
   </ol><p class="muted">Timed turns keep the game moving. An expired purchase goes to auction, and an expired Chai Break takes the safe payout.</p>`);
 }
 
@@ -412,9 +488,18 @@ dialog.addEventListener('change', (event) => {
 
 document.addEventListener('submit', async (event) => {
   const form = event.target;
-  if (!['entry-form', 'bid-form', 'trade-form'].includes(form.id)) return;
+  if (!['entry-form', 'bid-form', 'trade-form', 'casino-form', 'chat-form'].includes(form.id)) return;
   event.preventDefault();
   const values = new FormData(form);
+  if (form.id === 'chat-form') {
+    const text = String(values.get('text')).trim();
+    if (text && await send({ type: 'chat', text }) && chatInput.value.trim() === text) chatInput.value = '';
+    return;
+  }
+  if (form.id === 'casino-form') {
+    await send({ type: 'casino', amount: Number(values.get('amount')), pick: event.submitter?.value });
+    return;
+  }
   if (form.id === 'bid-form') {
     await send({ type: 'bid', amount: Number(values.get('bid')) });
     return;
@@ -442,6 +527,17 @@ document.addEventListener('submit', async (event) => {
 });
 
 document.querySelector('#rules-button').addEventListener('click', showRules);
+chatToggle.addEventListener('click', () => setChatOpen(chatPanel.hidden));
+document.querySelector('#chat-close').addEventListener('click', () => {
+  setChatOpen(false);
+  chatToggle.focus();
+});
+chatPanel.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    setChatOpen(false);
+    chatToggle.focus();
+  }
+});
 document.querySelector('#home-button').addEventListener('click', () => {
   if (!game || game.phase === 'finished') {
     mode = 'create';

@@ -140,6 +140,29 @@ dialog::backdrop { background: #07151bd9; }
 .trade-grid fieldset { border: 1px solid var(--border); border-radius: 8px; min-width: 0; padding: 8px; }
 .trade-grid select { margin-bottom: 8px; }
 .trade-grid legend { font-size: 13px; font-weight: 800; }
+.tile.casino { background: #c6dfd1; }
+.tile.jail, .tile.arrest { background: #edc5b1; }
+.casino-result .die { background: #f3b34d; }
+@media (prefers-reduced-motion: no-preference) {
+  .casino-result .die { animation: casino-roll .34s ease-out both; }
+  @keyframes casino-roll {
+    from { transform: translateY(-12px) rotate(-38deg) scale(.75); opacity: .65; }
+    to { transform: translateY(0) rotate(-9deg) scale(1); opacity: 1; }
+  }
+}
+#casino-form .optional-actions { margin-top: 7px; }
+.room-chat { position: fixed; z-index: 8; right: 16px; bottom: 16px; display: grid; justify-items: end; gap: 8px; }
+.chat-panel { width: min(350px, calc(100vw - 32px)); background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 12px; box-shadow: 0 12px 35px #0009; }
+.chat-panel .panel-heading { padding-bottom: 4px; }
+.chat-panel .text-button { min-height: 32px; padding: 2px 9px; font-size: 20px; }
+.chat-messages { max-height: min(310px, 38dvh); min-height: 80px; overflow-y: auto; margin-bottom: 8px; padding: 3px; }
+.chat-message { padding: 6px 0; border-top: 1px solid var(--border); }
+.chat-message strong { color: var(--mint); font-size: 12px; }
+.chat-message p, .chat-messages > p { margin: 2px 0; font-size: 14px; line-height: 1.35; overflow-wrap: anywhere; }
+.chat-form { display: flex; gap: 6px; }
+.chat-form input { min-width: 0; }
+#chat-unread { margin-left: 4px; padding: 2px 5px; border-radius: 6px; background: var(--bg); color: var(--cream); font-size: 11px; }
+.toast { bottom: 67px; }
 .muted { color: var(--muted) !important; }
 @media (max-width: 950px) {
   .landing { gap: 27px; grid-template-columns: minmax(250px, .85fr) minmax(0, 1.15fr); }
