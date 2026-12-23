@@ -1,0 +1,460 @@
+import { board, groups, pawns } from './board.js';
+
+const app = document.querySelector('#app');
+const dialog = document.querySelector('#dialog');
+const toast = document.querySelector('#toast');
+const connection = document.querySelector('#connection');
+const apiOrigin = document.querySelector('meta[name="game-api-origin"]').content || location.origin;
+const queryCode = new URLSearchParams(location.search).get('room')?.toUpperCase() || '';
+const validCode = /^[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/;
+const storageKey = 'high-street-rush:last-room';
+const tokenKey = (code) => 'high-street-rush:seat:' + code;
+const pound = (value) => '£' + value.toLocaleString('en-GB');
+const escape = (value) => String(value).replace(/[&<>"']/g, (char) => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]
+));
+const get = (key) => {
+  try { return localStorage.getItem(key); } catch { return null; }
+};
+const store = (key, value) => {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch { /* The current page can still play without storage. */ }
+};
+
+let game = null;
+let session = null;
+let mode = queryCode ? 'join' : 'create';
+let pending = false;
+let busyPolling = false;
+let draftName = '';
+let draftCode = validCode.test(queryCode) ? queryCode : '';
+let toastTimer;
+let bidDraft = '';
+let bidTile = null;
+
+function notify(message) {
+  toast.textContent = message;
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 4400);
+}
+
+function status(message = '') {
+  connection.hidden = !message;
+  connection.textContent = message;
+}
+
+function position(index) {
+  if (index <= 7) return [8, 8 - index];
+  if (index <= 14) return [15 - index, 1];
+  if (index <= 21) return [1, index - 13];
+  return [index - 20, 8];
+}
+
+function pawn(player) {
+  const mark = pawns[player.seat];
+  return '<span class="pawn" style="--pawn:' + mark.colour + '" title="' + escape(player.name) + '" aria-label="' + escape(player.name) + '">' + mark.icon + '</span>';
+}
+
+function boardView(current) {
+  const piecesByTile = current?.phase === 'lobby' ? [] : current?.players.filter((player) => !player.out) || [];
+  const tiles = board.map((tile, index) => {
+    const [row, col] = position(index);
+    const deed = current?.deeds[index];
+    const owner = deed && current.players.find((player) => player.id === deed.owner);
+    const pieces = piecesByTile.filter((player) => player.pos === index);
+    const isTurn = current && !['lobby', 'finished'].includes(current.phase) && current.players[current.turn].pos === index;
+    const colour = groups[tile.group]?.colour || '#dfd5c1';
+    return `<button class="tile ${tile.type} ${index % 7 === 0 ? 'corner' : ''} ${isTurn ? 'current-tile' : ''}" style="--row:${row};--col:${col};--tile:${colour};--owner:${owner ? pawns[owner.seat].colour : 'transparent'}" data-tile="${index}" aria-label="${escape(tile.name)}${tile.price ? ', ' + pound(tile.price) : ''}">
+      ${tile.type === 'street' ? '<span class="tile-band"></span>' : ''}
+      ${tile.icon ? '<span class="tile-icon" aria-hidden="true">' + tile.icon + '</span>' : ''}
+      <span class="tile-name">${tile.name}</span>
+      ${tile.price ? '<span class="tile-note">' + pound(tile.price) + '</span>' : '<span class="tile-note">' + tile.note + '</span>'}
+      ${owner ? '<span class="owner-mark" aria-label="Owned by ' + escape(owner.name) + '"></span>' : ''}
+      ${pieces.length ? '<span class="pieces">' + pieces.map(pawn).join('') + '</span>' : ''}
+    </button>`;
+  }).join('');
+  const live = current && !['lobby', 'finished'].includes(current.phase);
+  const centre = live ? `<div class="centre-play">
+    <div class="dice-pair" aria-label="${current.dice ? 'Dice: ' + current.dice.join(' and ') : 'Ready to roll'}">
+      ${diceFace(current.dice?.[0] || 0)}${diceFace(current.dice?.[1] || 0)}
+    </div>
+    <p>${current.dice ? 'Rolled ' + current.dice.reduce((a, b) => a + b) : escape(current.players[current.turn].name) + ' to roll'}</p>
+  </div>` : `<div class="board-brand"><span class="board-emblem" aria-hidden="true">✦</span><span>CHAI’S</span><strong>MONOPOLY</strong><span class="board-tag">THE UK PROPERTY GAME</span></div>`;
+  return `<section class="board-shell" aria-label="Game board"><div class="board">${tiles}<div class="board-centre">${centre}</div></div></section>`;
+}
+
+function diceFace(value) {
+  const dots = { 0: [], 1: [5], 2: [1, 9], 3: [1, 5, 9], 4: [1, 3, 7, 9], 5: [1, 3, 5, 7, 9], 6: [1, 3, 4, 6, 7, 9] }[value];
+  return '<div class="die" aria-hidden="true">' + (value ? dots.map((dot) => '<i style="grid-area:' + Math.ceil(dot / 3) + '/' + ((dot - 1) % 3 + 1) + '"></i>').join('') : '<span>?</span>') + '</div>';
+}
+
+function button(label, action, options = {}) {
+  const { disabled = false, secondary = false, extra = '' } = options;
+  return `<button class="${secondary ? 'secondary' : 'primary'}" data-action="${action}" ${disabled ? 'disabled' : ''} ${extra}>${label}</button>`;
+}
+
+function renderHome() {
+  app.className = 'landing';
+  app.innerHTML = `<section class="home-content">
+    <div class="eyebrow"><span class="live-dot"></span> 4–8 PLAYERS ONLINE</div>
+    <h1>Chai’s<br><em>Monopoly</em></h1>
+    <p class="intro">Buy your favourite UK streets, outbid your mates and see who comes out on top.</p>
+    <div class="entry-card">
+      <div class="tabs" aria-label="Room options">
+        <button data-mode="create" aria-pressed="${mode === 'create'}">Create a room</button>
+        <button data-mode="join" aria-pressed="${mode === 'join'}">Join a room</button>
+      </div>
+      <form id="entry-form">
+        <label for="name">Your name</label>
+        <input id="name" name="name" value="${escape(draftName)}" placeholder="e.g. Frankie" maxlength="20" autocomplete="nickname" required>
+        ${mode === 'join' ? `<label for="code">Room code</label><input id="code" name="code" value="${escape(draftCode)}" placeholder="6-character code" maxlength="6" autocapitalize="characters" autocomplete="off" required>` : `<label for="rounds">Match length</label><select name="rounds" id="rounds"><option value="8" selected>Quick match · 8 rounds</option><option value="12">Standard match · 12 rounds</option><option value="16">Long match · 16 rounds</option></select>`}
+        <button class="primary entry-submit" type="submit">${mode === 'create' ? 'Create room' : 'Join room'} <span aria-hidden="true">→</span></button>
+      </form>
+    </div>
+    <div class="feature-strip"><span>⏱ Live auctions</span><span>✦ Big Break gambles</span><span>⇄ Player trades</span></div>
+  </section><div class="home-board">${boardView(null)}</div>`;
+}
+
+function playerList(current) {
+  const active = ['lobby', 'finished'].includes(current.phase) ? null : current.players[current.turn].id;
+  return `<div class="player-list">${current.players.map((player) => `<div class="player ${player.id === active ? 'player-active' : ''} ${player.out ? 'player-out' : ''}">
+    ${pawn(player)}<span class="player-name">${escape(player.name)} ${player.id === current.you ? '<small>YOU</small>' : ''}</span>
+    <span class="player-value">${current.phase === 'lobby' ? (player.id === current.host ? 'Host' : 'Ready') : (player.out ? 'Out' : pound(player.cash))}</span></div>`).join('')}</div>`;
+}
+
+function offerSummary(tile, cash) {
+  return [tile === null ? '' : board[tile].name, cash ? pound(cash) : ''].filter(Boolean).join(' + ') || 'Nothing';
+}
+
+function actionPanel(current) {
+  const player = current.players.find((candidate) => candidate.id === current.you);
+  const turn = current.players[current.turn];
+  const mine = turn.id === current.you;
+  const tile = board[turn.pos];
+  const clock = current.deadline ? '<span class="timer" id="timer" aria-label="Time remaining"></span>' : '';
+  if (current.phase === 'lobby') {
+    const host = current.host === current.you;
+    return `<section class="panel action-panel"><div class="eyebrow"><span class="live-dot"></span> ROOM ${current.code}</div>
+      <h2>Gather your crew</h2><p>Share the invite link. You’ll need at least four players.</p>
+      <button class="secondary wide" data-action="invite">Copy invite link <span aria-hidden="true">↗</span></button>
+      <div class="room-progress" aria-label="${current.players.length} of 8 seats filled">${Array.from({ length: 8 }, (_, index) => '<span class="' + (index < current.players.length ? 'filled' : '') + '"></span>').join('')}</div>
+      ${host ? button('Start match →', 'start', { disabled: current.players.length < 4 }) : '<p class="muted">The host will start the match.</p>'}
+      <button class="text-button leave-button" data-action="leave">Leave room</button></section>`;
+  }
+  if (current.phase === 'finished') {
+    const winner = current.players.find((candidate) => candidate.id === current.standings[0]);
+    return `<section class="panel action-panel"><div class="eyebrow">✦ FINAL STANDINGS</div><h2>${winner.id === current.you ? 'You won!' : escape(winner.name) + ' wins!'}</h2>
+      <ol class="standings">${current.standings.map((id) => {
+        const rank = current.players.find((candidate) => candidate.id === id);
+        return `<li>${pawn(rank)} <span>${escape(rank.name)}</span> <strong>${pound(rank.wealth)}</strong></li>`;
+      }).join('')}</ol>${button('Start a new room →', 'new')}</section>`;
+  }
+
+  let title = mine ? 'Your turn' : escape(turn.name) + '’s turn';
+  let description = 'Roll to see where you land.';
+  let controls = '';
+  if (current.phase === 'auction') {
+    const auction = current.auction;
+    const leader = current.players.find((candidate) => candidate.id === auction.leader);
+    const minimum = auction.high + 10;
+    const canBid = !player.out && player.cash >= minimum && leader?.id !== player.id && !auction.passed.includes(player.id);
+    if (bidTile !== auction.tile) {
+      bidDraft = '';
+      bidTile = auction.tile;
+    }
+    title = 'Live auction';
+    description = board[auction.tile].name + ' · ' + (leader ? escape(leader.name) + ' leads at ' + pound(auction.high) : 'Bidding starts at £10');
+    controls = canBid ? `<form id="bid-form" class="bid-form"><label for="bid">Your bid</label><div class="bid-row">
+      <input id="bid" name="bid" type="number" min="${minimum}" max="${player.cash}" value="${Math.min(player.cash, Math.max(minimum, Number(bidDraft) || 0))}" required>
+      <button class="primary" type="submit">Bid</button></div></form>${button('Pass', 'pass', { secondary: true })}` :
+      '<p class="muted">' + (leader?.id === player.id ? 'You have the high bid.' : 'Watching the auction.') + '</p>';
+  } else {
+    bidTile = null;
+    if (current.phase === 'roll' && mine) controls = button('Roll the dice →', 'roll');
+    if (current.phase === 'buy') {
+      description = tile.name + ' is available for ' + pound(current.landingPrice) + '.';
+      if (mine) controls = button('Buy for ' + pound(current.landingPrice), 'buy', { disabled: player.cash < current.landingPrice }) +
+        button('Send to auction', 'auction', { secondary: true });
+    }
+    if (current.phase === 'break') {
+      title = 'Big Break';
+      const jackpot = current.headline?.id === 'jackpot' ? 300 : 180;
+      description = 'Take £55, or roll for ' + pound(jackpot) + '. A roll of 1–3 costs £65.';
+      if (mine) controls = button('Gamble for ' + pound(jackpot), 'gamble') + button('Take £55', 'safe', { secondary: true });
+    }
+    if (current.phase === 'end') {
+      description = current.outcome ? escape(current.outcome) : 'Landed on ' + tile.name + '.';
+      if (mine) controls = button('End turn →', 'end') + (current.trade ? '' :
+        '<div class="optional-actions">' + button('Upgrade', 'upgrades', { secondary: true }) + button('Offer a trade', 'trade', { secondary: true }) + '</div>');
+    }
+  }
+  if (current.trade && [current.trade.from, current.trade.to].includes(current.you)) {
+    const trade = current.trade;
+    const sender = current.players.find((candidate) => candidate.id === trade.from);
+    controls += `<div class="trade-offer"><strong>${trade.from === current.you ? 'Your pending trade' : 'Trade from ' + escape(sender.name)}</strong>
+      <p>${trade.from === current.you ? 'You give' : 'You get'} ${offerSummary(trade.giveTile, trade.giveCash)}<br>
+      ${trade.from === current.you ? 'You get' : 'You give'} ${offerSummary(trade.getTile, trade.getCash)}</p>
+      ${trade.from === current.you ? button('Withdraw', 'cancel', { secondary: true }) : button('Accept trade', 'accept') + button('Decline', 'reject', { secondary: true })}</div>`;
+  }
+  return `<section class="panel action-panel"><div class="action-kicker"><div class="eyebrow">${mine ? 'YOU’RE UP' : 'IN PLAY'}</div>${clock}</div>
+    <h2>${title}</h2><p>${description}</p><div class="control-stack">${controls}</div></section>`;
+}
+
+function renderGame() {
+  const focused = document.activeElement;
+  const restoreBid = focused?.id === 'bid';
+  const current = game;
+  app.className = 'match';
+  app.innerHTML = `<div class="match-heading"><div><div class="eyebrow">ROOM ${current.code}</div>
+    <h1>${current.phase === 'lobby' ? 'Game lobby' : current.phase === 'finished' ? 'Match over' : 'Round ' + current.round + '<span> / ' + current.rounds + '</span>'}</h1></div>
+    <button class="ghost" data-action="invite">Invite link <span aria-hidden="true">↗</span></button></div>
+    <div class="match-layout"><div class="match-board">${boardView(current)}
+      ${current.headline ? `<div class="headline" role="status"><span aria-hidden="true">✦</span><div><strong>${current.headline.title}</strong><p>${current.headline.text}</p></div></div>` : ''}</div>
+      <aside class="sidebar">${actionPanel(current)}
+        <section class="panel roster"><div class="panel-heading"><h3>Players</h3><span>${current.players.length}/8</span></div>${playerList(current)}</section>
+        ${current.feed.length ? `<section class="panel log-panel"><div class="panel-heading"><h3>Game feed</h3></div><ol class="game-feed">${current.feed.map((item) => '<li>' + escape(item) + '</li>').join('')}</ol></section>` : ''}
+      </aside></div>`;
+  if (restoreBid) document.querySelector('#bid')?.focus({ preventScroll: true });
+  updateTimer();
+}
+
+function updateTimer() {
+  const timer = document.querySelector('#timer');
+  if (!timer || !game?.deadline) return;
+  const seconds = Math.max(0, Math.ceil((game.deadline - Date.now()) / 1000));
+  timer.textContent = seconds + 's';
+  timer.classList.toggle('urgent', seconds <= 8);
+}
+
+function roomUrl(code) {
+  const url = new URL(location.origin);
+  url.searchParams.set('room', code);
+  return url;
+}
+
+async function request(path, body, token) {
+  const res = await fetch(new URL(path, apiOrigin), {
+    method: body ? 'POST' : 'GET',
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+    cache: 'no-store',
+    signal: AbortSignal.timeout(8500),
+  });
+  const result = await res.json();
+  if (!res.ok) throw Object.assign(new Error(result.error || 'Request failed.'), { status: res.status });
+  return result;
+}
+
+function applyGame(next) {
+  if (next.code !== session?.code) return;
+  if (game?.code === next.code && game.version >= next.version) return;
+  game = next;
+  renderGame();
+}
+
+function enter(token, current) {
+  session = { token, code: current.code };
+  store(tokenKey(current.code), token);
+  store(storageKey, current.code);
+  history.replaceState(null, '', roomUrl(current.code));
+  applyGame(current);
+}
+
+function goHome(clearSeat = false) {
+  if (session && clearSeat) store(tokenKey(session.code), null);
+  store(storageKey, null);
+  session = null;
+  game = null;
+  status();
+  history.replaceState(null, '', '/');
+  if (dialog.open) dialog.close();
+  renderHome();
+}
+
+async function poll() {
+  if (!session || busyPolling || pending) return;
+  const currentSession = session;
+  busyPolling = true;
+  try {
+    const result = await request('/api/rooms/' + currentSession.code, null, currentSession.token);
+    if (session !== currentSession) return;
+    applyGame(result.game);
+    status();
+  } catch (error) {
+    if (session !== currentSession) return;
+    if ([401, 404].includes(error.status)) {
+      mode = 'join';
+      draftCode = currentSession.code;
+      goHome(true);
+      notify(error.message);
+    } else {
+      status('Reconnecting…');
+    }
+  } finally {
+    busyPolling = false;
+  }
+}
+
+async function send(action) {
+  if (!session || pending) return false;
+  pending = true;
+  const currentSession = session;
+  try {
+    const result = await request('/api/rooms/' + currentSession.code, action, currentSession.token);
+    if (session !== currentSession) return false;
+    if (result.left) goHome(true);
+    else applyGame(result.game);
+    return true;
+  } catch (error) {
+    notify(error.status ? error.message : 'Connection interrupted. Try again.');
+    return false;
+  } finally {
+    pending = false;
+  }
+}
+
+function modal(title, content) {
+  dialog.innerHTML = `<div class="dialog-heading"><h2 id="dialog-title">${title}</h2><form method="dialog"><button class="ghost close" aria-label="Close">×</button></form></div>${content}`;
+  if (!dialog.open) dialog.showModal();
+}
+
+function showRules() {
+  modal('How to play', `<ol class="rules">
+    <li><strong>Get your crew together.</strong> Create a room, share the link and start with 4–8 players. Everyone starts with £1,050.</li>
+    <li><strong>Roll, buy and collect rent.</strong> Buy an open property or send it to auction. Anyone still in the game can bid. Pass Payday for £180.</li>
+    <li><strong>Build your portfolio.</strong> Owning a full street colour doubles its base rent. Upgrade streets twice to raise rent, collect stations to multiply rail rent, or trade with another player after rolling.</li>
+    <li><strong>Watch the headlines.</strong> Every even round brings a one-round rule change. On a Big Break, take £55 or chance a roll for a bigger reward. A roll below four costs £65.</li>
+    <li><strong>Finish on top.</strong> Highest cash plus property and upgrade value wins after the selected round limit. If you can’t pay a bill, you’re out. The last player standing wins immediately.</li>
+  </ol><p class="muted">Timed turns keep the game moving. An expired purchase goes to auction, and an expired Big Break takes the safe payout.</p>`);
+}
+
+function tileInfo(index) {
+  const tile = board[index];
+  const deed = game?.deeds[index];
+  const owner = deed && game.players.find((player) => player.id === deed.owner);
+  if (!tile.price) {
+    modal(tile.name, '<p>' + tile.note + '.</p>');
+    return;
+  }
+  modal(tile.name, `<dl class="tile-details"><div><dt>Group</dt><dd>${groups[tile.group].name}</dd></div><div><dt>List price</dt><dd>${pound(tile.price)}</dd></div><div><dt>${deed ? 'Current' : 'Base'} rent</dt><dd>${pound(deed?.rent || tile.rent)}</dd></div><div><dt>Owner</dt><dd>${owner ? escape(owner.name) : 'Bank'}</dd></div>${deed ? '<div><dt>Upgrade level</dt><dd>' + deed.level + ' / 2</dd></div>' : ''}</dl>`);
+}
+
+function upgradeDialog() {
+  const options = Object.entries(game.deeds).filter(([tile, deed]) => deed.owner === game.you && board[tile].group !== 'station' && deed.level < 2);
+  const player = game.players.find((candidate) => candidate.id === game.you);
+  modal('Upgrade a street', options.length ? '<div class="upgrade-list">' + options.map(([index, deed]) => {
+    const price = Math.ceil(board[index].price / 20) * 10;
+    return `<div><span>${board[index].name}<small>Level ${deed.level} → ${deed.level + 1}</small></span>${button(pound(price), 'upgrade', { disabled: player.cash < price, extra: 'data-index="' + index + '"' })}</div>`;
+  }).join('') + '</div>' : '<p>Buy a street to upgrade it here. Each street can be upgraded twice.</p>');
+}
+
+function propertyOptions(player) {
+  return '<option value="">No property</option>' + Object.entries(game.deeds).filter(([, deed]) => deed.owner === player)
+    .map(([index]) => '<option value="' + index + '">' + board[index].name + '</option>').join('');
+}
+
+function tradeDialog() {
+  const players = game.players.filter((player) => player.id !== game.you && !player.out);
+  if (!players.length) return;
+  modal('Offer a trade', `<form id="trade-form" class="trade-form">
+    <label for="trade-to">Trade with</label><select id="trade-to" name="to">${players.map((player) => `<option value="${player.id}">${escape(player.name)}</option>`).join('')}</select>
+    <div class="trade-grid">
+      <fieldset><legend>You give</legend><label for="giveTile">Property</label><select id="giveTile" name="giveTile">${propertyOptions(game.you)}</select>
+      <label for="giveCash">Cash (£)</label><input id="giveCash" name="giveCash" type="number" min="0" value="0" required></fieldset>
+      <fieldset><legend>You get</legend><label for="getTile">Property</label><select id="getTile" name="getTile">${propertyOptions(players[0].id)}</select>
+      <label for="getCash">Cash (£)</label><input id="getCash" name="getCash" type="number" min="0" value="0" required></fieldset>
+    </div><button class="primary" type="submit">Send offer →</button>
+  </form>`);
+}
+
+document.addEventListener('click', async (event) => {
+  const target = event.target.closest('button');
+  if (!target) return;
+  if (target.dataset.mode) {
+    draftName = document.querySelector('#name').value;
+    draftCode = document.querySelector('#code')?.value || draftCode;
+    mode = target.dataset.mode;
+    renderHome();
+  } else if (target.dataset.tile !== undefined) {
+    tileInfo(Number(target.dataset.tile));
+  } else if (target.dataset.action) {
+    const type = target.dataset.action;
+    if (type === 'invite') {
+      const url = roomUrl(game.code).href;
+      try {
+        await navigator.clipboard.writeText(url);
+        notify('Invite link copied.');
+      } catch {
+        modal('Invite link', '<p>Share this link with your group.</p><input readonly aria-label="Invite link" value="' + escape(url) + '">');
+        dialog.querySelector('input').select();
+      }
+    } else if (type === 'new') {
+      mode = 'create';
+      goHome();
+    } else if (type === 'upgrades') upgradeDialog();
+    else if (type === 'trade') tradeDialog();
+    else if (type === 'upgrade') {
+      if (await send({ type, tile: Number(target.dataset.index) })) upgradeDialog();
+    } else await send({ type });
+  }
+});
+
+document.addEventListener('input', (event) => {
+  if (event.target.id === 'bid') bidDraft = event.target.value;
+});
+
+dialog.addEventListener('change', (event) => {
+  if (event.target.id === 'trade-to') dialog.querySelector('#getTile').innerHTML = propertyOptions(event.target.value);
+});
+
+document.addEventListener('submit', async (event) => {
+  const form = event.target;
+  if (!['entry-form', 'bid-form', 'trade-form'].includes(form.id)) return;
+  event.preventDefault();
+  const values = new FormData(form);
+  if (form.id === 'bid-form') {
+    await send({ type: 'bid', amount: Number(values.get('bid')) });
+    return;
+  }
+  if (form.id === 'trade-form') {
+    const tile = (key) => values.get(key) === '' ? null : Number(values.get(key));
+    if (await send({ type: 'offer', to: values.get('to'), giveTile: tile('giveTile'), getTile: tile('getTile'), giveCash: Number(values.get('giveCash')), getCash: Number(values.get('getCash')) })) dialog.close();
+    return;
+  }
+  if (pending) return;
+  pending = true;
+  form.querySelector('button[type="submit"]').disabled = true;
+  draftName = String(values.get('name'));
+  draftCode = String(values.get('code') || draftCode).trim().toUpperCase();
+  try {
+    const create = mode === 'create';
+    const result = await request(create ? '/api/rooms' : '/api/join', { name: draftName, code: draftCode, rounds: Number(values.get('rounds')) });
+    enter(result.token, result.game);
+  } catch (error) {
+    notify(error.status ? error.message : 'Could not reach the game server. Try again.');
+  } finally {
+    pending = false;
+    form.querySelector('button[type="submit"]').disabled = false;
+  }
+});
+
+document.querySelector('#rules-button').addEventListener('click', showRules);
+document.querySelector('#home-button').addEventListener('click', () => {
+  if (!game || game.phase === 'finished') {
+    mode = 'create';
+    goHome();
+  } else notify('You’re in room ' + game.code + '.');
+});
+
+renderHome();
+const restoreCode = validCode.test(queryCode) ? queryCode : (!queryCode ? get(storageKey) : null);
+const restoreToken = restoreCode && get(tokenKey(restoreCode));
+if (restoreToken) {
+  session = { code: restoreCode, token: restoreToken };
+  poll();
+}
+setInterval(poll, 1250);
+setInterval(updateTimer, 250);
